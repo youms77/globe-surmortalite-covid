@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Globe de la surmortalité</title>
+<style>
+  :root {
+    --fond: #05080f;
+    --panneau: rgba(14, 18, 28, 0.82);
+    --bord: rgba(255, 255, 255, 0.10);
+    --encre: #f0efec;
+    --encre-2: #c3c2b7;
+    --encre-3: #898781;
+    --accent: #5fd4ff;
+    --or: #f2c14e;
+    --rouge: #e8664f;
+    --bas: 18px;            /* hauteur réservée à la ligne de source (calculée en JS) */
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: radial-gradient(ellipse at 60% 45%, #0e1a30 0%, #070b14 55%, var(--fond) 100%);
+    color: var(--encre);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #etoiles { position: fixed; inset: 0; pointer-events: none; }
+  #globe { position: fixed; inset: 0; transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+  /* Le centre visible du globe se place entre les panneaux. */
+  @media (min-width: 901px) {
+    #globe { transform: translateX(170px); }
+    /* Fiche ouverte : globe un peu remonté pour que l'encadré du bas ne cache pas les voisins */
+    body.fiche-ouverte #globe { transform: translate(-30px, -70px); }
+    body.fiche-ouverte #outils { right: 416px; max-width: calc(100vw - 356px - 416px); }
+    body.fiche-ouverte #plan { right: 416px; }
+    body.fiche-ouverte #legende { max-width: calc(100vw - 356px - 422px); }
+  }
+
+  /* --- Panneau de gauche repliable : la carte récupère toute la largeur --- */
+  #gauche { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+  #b-gauche { position: fixed; top: 18px; left: 344px; z-index: 4; width: 34px; height: 34px; border-radius: 50%;
+              border: 1px solid var(--bord); background: var(--panneau); color: var(--encre); font-size: 16px;
+              cursor: pointer; line-height: 1; transition: left .45s cubic-bezier(.2,.8,.2,1); }
+  #b-gauche:hover { border-color: var(--accent); color: var(--accent); }
+  body.gauche-repliee #gauche { transform: translateX(calc(-100% - 30px)); }
+  body.gauche-repliee #b-gauche { left: 12px; }
+  @media (min-width: 901px) {
+    body.gauche-repliee #globe { transform: none; }
+    body.gauche-repliee.fiche-ouverte #globe { transform: translate(-200px, -70px); }
+    body.gauche-repliee #plan { left: 0; }
+    body.gauche-repliee #legende { left: 56px; }
+    body.gauche-repliee.mode-plan #legende { max-width: calc(100vw - 74px); }
+    body.gauche-repliee.fiche-ouverte #legende { max-width: calc(100vw - 56px - 422px); }
+  }
+  @media (max-width: 900px) { #b-gauche { left: auto; right: 24px; top: 24px; } body.gauche-repliee #b-gauche { left: auto; } }
+
+  /* --- Mode planisphère : la carte plane remplace le globe entre les panneaux --- */
+  /* La carte s'arrête au-dessus de l'encadré « Moran + légende » (hauteur calculée en JS). */
+  #plan { position: fixed; top: 64px; left: 356px; right: 0; bottom: var(--bas-plan, var(--bas)); display: none; }
+  body.mode-plan #plan { display: block; }
+  /* La rotation n'a pas de sens sur une carte plane : le bouton disparaît en mode planisphère. */
+  body.mode-plan #b-rotation { display: none; }
+  body.mode-plan #globe, body.mode-plan #etoiles { display: none; }
+  /* En mode planisphère, encadré du I de Moran et légende côte à côte quand la largeur le permet
+     (la carte garde ainsi plus de hauteur). */
+  body.mode-plan #legende { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: flex-start;
+                            max-width: calc(100vw - 374px); }
+  body.mode-plan.fiche-ouverte #legende { max-width: calc(100vw - 356px - 422px); }
+  body.mode-plan #moran { flex: 0 1 auto; margin-bottom: 0; }
+  body.mode-plan #legende-corps { flex: 0 0 auto; }
+  /* Légende de l'épaisseur des flèches (créée par planisphere.js) : compacte, sur une ligne */
+  #plan .pl-legende { right: 8px; bottom: 4px; max-width: 560px; padding: 6px 12px; }
+  #plan .pl-legende .pl-ligne { display: inline-flex; margin-right: 12px; }
+  #plan .pl-legende svg { width: 40px; }
+
+  .panneau {
+    position: fixed; background: var(--panneau); border: 1px solid var(--bord);
+    border-radius: 14px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+
+  /* --- Gauche : titre, choix de l'indicateur, voisinage, liste des pays --------- */
+  #gauche { top: 18px; left: 18px; width: 320px; max-height: calc(100vh - 36px);
+            display: flex; flex-direction: column; padding: 18px 18px 12px; overflow-y: auto; }
+  h1 { font-size: 21px; line-height: 1.2; margin: 0 0 6px; font-weight: 700; letter-spacing: -0.01em; }
+  .sous-titre { font-size: 13px; color: var(--encre-2); margin: 0 0 14px; line-height: 1.45; }
+  .choix { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .choix button {
+    text-align: left; border: 1px solid var(--bord); background: rgba(255,255,255,0.03);
+    color: var(--encre-2); border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 13px;
+    cursor: pointer; transition: all .2s;
+  }
+  .choix button b { display: block; color: var(--encre); font-size: 16px; margin-bottom: 1px; }
+  .choix button.b16 { font-size: 16px; }
+  .choix button:hover { border-color: rgba(255,255,255,0.25); }
+  .choix button.actif { border-color: var(--accent); background: rgba(95,212,255,0.09); }
+  .choix button.actif b { color: var(--accent); }
+
+  /* Bloc « Voisinage » (repliable) et encadré du I de Moran : 16 px minimum */
+  #voisinage { border-top: 1px solid var(--bord); padding-top: 8px; margin-bottom: 8px; font-size: 16px; flex: none; }
+  #voisinage summary { cursor: pointer; font-weight: 600; color: var(--encre); padding: 2px 0 6px; }
+  #voisinage summary span { font-weight: 500; color: var(--encre-2); }
+  #voisinage select { width: 100%; font: inherit; font-size: 16px; padding: 6px 8px; border-radius: 8px;
+                      border: 1px solid var(--bord); background: rgba(255,255,255,0.06); color: var(--encre); }
+  #voisinage select option { color: #0b0b0b; background: #ffffff; }
+  #voisinage .aide { color: var(--encre-2); line-height: 1.3; margin: 5px 0 4px; }
+  #voisinage .curseur { margin: 4px 0 2px; }
+  #voisinage .curseur label { display: flex; justify-content: space-between; color: var(--encre-2); }
+  #voisinage .curseur label b { color: var(--encre); font-variant-numeric: tabular-nums; }
+  #voisinage input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
+  #moran { border-left: 3px solid var(--accent); padding: 0 0 0 10px; margin-bottom: 10px;
+           font-size: 16px; line-height: 1.3; color: var(--encre); }
+  /* Petit bloc replié : une seule ligne ; le clic ouvre le détail du I de Moran et la légende */
+  #moran summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--encre-2); }
+  #moran { border-left: 0 !important; padding: 0 !important; margin-bottom: 0 !important; }
+  #moran[open] summary { margin-bottom: 8px; }
+  #moran-detail { border-left: 3px solid var(--accent); padding-left: 10px; margin-bottom: 10px; }
+  #legende:has(#moran:not([open])) { padding: 6px 12px; }
+  #moran .m-val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #moran .m-val span { font-size: 16px; font-weight: 500; color: var(--encre-2); }
+  #moran .m-det { color: var(--encre-2); }
+  #moran .m-alerte { color: var(--encre); font-weight: 600; margin-top: 2px; }
+  #moran .m-lecture { color: var(--encre-3); margin-top: 3px; }
+
+  #liste { overflow-y: auto; margin: 0 -6px; padding: 0 6px; flex: 1; min-height: 150px; }
+  #liste::-webkit-scrollbar { width: 6px; }
+  #liste::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+  .groupe { margin-bottom: 10px; }
+  .groupe h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--encre-3);
+               margin: 8px 0 6px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .puce { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .pays-ligne {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    padding: 4px 8px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--encre-2);
+  }
+  .pays-ligne:hover { background: rgba(255,255,255,0.06); color: var(--encre); }
+  .pays-ligne.actif { background: rgba(95,212,255,0.12); color: var(--encre); }
+  .pays-ligne span:last-child { font-variant-numeric: tabular-nums; color: var(--encre-3); font-size: 12px; }
+
+  /* --- Légende --------------------------------------------------------------- */
+  #legende { bottom: calc(var(--bas) + 6px); left: 356px; padding: 12px 14px; font-size: 12px; color: var(--encre-2); max-width: 560px; }
+  #legende .titre { color: var(--encre); font-weight: 600; margin-bottom: 8px; font-size: 12.5px; }
+  #legende .cases { display: flex; gap: 2px; }
+  #legende .case { width: 44px; }
+  #legende .case i { display: block; height: 10px; border-radius: 3px; }
+  #legende .case small { display: block; margin-top: 4px; font-size: 10.5px; color: var(--encre-3);
+                         font-variant-numeric: tabular-nums; text-align: center; }
+  #legende .note { margin-top: 8px; font-size: 11px; color: var(--encre-3); display: flex; gap: 14px; flex-wrap: wrap; }
+  #legende .note span { display: flex; align-items: center; gap: 5px; }
+  #legende .note16 { margin-top: 6px; font-size: 16px; color: var(--encre-2); line-height: 1.3; }
+  #legende .fl { display: inline-block; width: 22px; height: 4px; border-radius: 2px; vertical-align: middle;
+                 background: var(--rouge); opacity: .75; margin-right: 6px; }
+
+  /* --- Fiche pays (droite) --------------------------------------------------- */
+  #fiche { top: 18px; right: 18px; width: 380px; max-height: calc(100vh - 36px); overflow-y: auto;
+           transform: translateX(calc(100% + 30px)); transition: transform .45s cubic-bezier(.2,.8,.2,1);
+           padding: 0; }
+  #fiche.ouverte { transform: none; }
+  #fiche .photo { position: relative; height: 210px; border-radius: 14px 14px 0 0; overflow: hidden;
+                  background: linear-gradient(135deg, #1b2a44, #0d1422); }
+  #fiche .photo img { width: 100%; height: 100%; object-fit: cover; display: block;
+                      animation: apparait .6s ease; }
+  @keyframes apparait { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+  #fiche .photo::after { content: ""; position: absolute; inset: 0;
+                         background: linear-gradient(to top, rgba(10,14,22,0.95) 0%, rgba(10,14,22,0.1) 55%, transparent 100%); }
+  #fiche .photo .capitale { position: absolute; left: 18px; bottom: 12px; z-index: 1; }
+  #fiche .photo .capitale small { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--encre-2); }
+  #fiche .photo .capitale div { font-size: 15px; font-weight: 600; }
+  #fiche .credit { font-size: 10px; color: var(--encre-3); padding: 6px 18px 0; line-height: 1.35; }
+  #fiche .credit a { color: var(--encre-3); }
+  #fermer { position: absolute; top: 10px; right: 10px; z-index: 2; width: 32px; height: 32px; border-radius: 50%;
+            border: 1px solid var(--bord); background: rgba(0,0,0,0.5); color: var(--encre); font-size: 18px;
+            cursor: pointer; line-height: 1; }
+  #fermer:hover { background: rgba(0,0,0,0.8); }
+  #fiche .corps { padding: 12px 18px 18px; }
+  #fiche h2 { margin: 4px 0 2px; font-size: 26px; letter-spacing: -0.01em; }
+  #fiche .region { color: var(--encre-3); font-size: 13px; margin-bottom: 10px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .badge { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--bord); color: var(--encre-2); }
+  .badge.b16 { font-size: 16px; }
+  .badge.or { border-color: rgba(242,193,78,0.5); color: var(--or); }
+  .badge.haut { border-color: rgba(232,102,79,0.55); color: #f59a72; }
+  .badge.bas { border-color: rgba(57,135,229,0.6); color: #7fb2f0; }
+  .badge.cas { border-color: rgba(158,154,200,0.7); color: #c4c1e6; }
+
+  .kpis { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .kpi { border: 1px solid var(--bord); border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,0.025); }
+  .kpi .lib { font-size: 12px; color: var(--encre-2); }
+  .kpi .val { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin-top: 2px; }
+  .kpi .val small { font-size: 14px; font-weight: 500; color: var(--encre-2); margin-left: 4px; }
+  .kpi .det { font-size: 11.5px; color: var(--encre-3); margin-top: 2px; }
+  .kpi.principal { border-color: rgba(232,102,79,0.4); }
+  .kpi.cas .lib, .kpi.cas .det, .kpi.cas .val small { font-size: 16px; }
+  .kpi.cas.principal { border-color: rgba(128,125,186,0.7); }
+  .rapport { margin-top: 10px; font-size: 13.5px; color: var(--encre-2); line-height: 1.5;
+             border-left: 3px solid var(--rouge); padding: 4px 0 4px 10px; }
+  .rapport b { color: var(--encre); }
+
+  /* Voisins selon la matrice choisie (fiche) : 16 px minimum */
+  .voisins { margin-top: 14px; font-size: 16px; }
+  .voisins h4 { margin: 8px 0 2px; font-size: 16px; color: var(--encre); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .voisins .trait { width: 18px; height: 4px; border-radius: 2px; display: inline-block; background: var(--rouge); flex: none; }
+  .voisins .compte { color: var(--encre-2); margin-bottom: 6px; }
+  .vz-ligne { display: flex; justify-content: space-between; gap: 10px; padding: 3px 8px; border-radius: 6px;
+              color: var(--encre-2); border: 1px solid transparent; }
+  .vz-ligne span:last-child { font-variant-numeric: tabular-nums; color: var(--encre-3); white-space: nowrap; }
+  .vz-ligne.cliquable { cursor: pointer; color: var(--encre); border-color: rgba(95,212,255,0.30); margin-bottom: 2px; }
+  .vz-ligne.cliquable:hover { background: rgba(95,212,255,0.15); }
+  .vide { font-size: 16px; color: var(--encre-3); font-style: italic; }
+
+  /* --- Bulle de survol et boutons ------------------------------------------- */
+  .bulle { background: rgba(10,14,22,0.94); border: 1px solid var(--bord); border-radius: 8px;
+           padding: 7px 10px; font-family: "Segoe UI", system-ui, sans-serif; font-size: 12.5px; color: var(--encre);
+           line-height: 1.4; }
+  .bulle b { font-size: 13.5px; }
+  .bulle .v { font-variant-numeric: tabular-nums; }
+  .bulle .clic { color: var(--accent); font-size: 11.5px; }
+  #outils { top: 18px; right: 18px; transition: right .45s cubic-bezier(.2,.8,.2,1); display: flex; gap: 6px; padding: 6px;
+            flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 356px - 18px); z-index: 3; }
+  #outils button { border: 1px solid var(--bord); background: rgba(255,255,255,0.04); color: var(--encre-2);
+                   border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 16px; cursor: pointer; }
+  #outils button:hover { color: var(--encre); border-color: rgba(255,255,255,0.3); }
+  #outils button.actif { color: var(--accent); border-color: rgba(95,212,255,0.5); }
+  #outils button:disabled { opacity: .4; cursor: default; }
+  #b-reseau { display: none; }
+  body.mode-plan #b-reseau { display: inline-block; }
+
+  /* --- Thème clair (grande salle, vidéoprojecteur) ---------------------------- */
+  body.clair {
+    --fond: #eef1f5;
+    --panneau: rgba(255, 255, 255, 0.92);
+    --bord: rgba(11, 11, 11, 0.12);
+    --encre: #0b0b0b;
+    --encre-2: #3d3c39;
+    --encre-3: #6b6a65;
+    --accent: #0a6fb0;
+    --or: #a87400;
+    --rouge: #c8463d;
+    background: radial-gradient(ellipse at 60% 45%, #ffffff 0%, #eef1f5 60%, #dfe5ec 100%);
+  }
+  body.clair #etoiles { display: none; }
+  body.clair .panneau { box-shadow: 0 4px 18px rgba(20, 30, 50, 0.10); }
+  body.clair .choix button, body.clair .kpi, body.clair #outils button { background: rgba(0,0,0,0.025); }
+  body.clair .choix button:hover, body.clair #outils button:hover { border-color: rgba(0,0,0,0.3); }
+  body.clair .choix button.actif { background: rgba(10,111,176,0.08); }
+  body.clair #voisinage select { background: #ffffff; }
+  body.clair .pays-ligne:hover { background: rgba(0,0,0,0.05); }
+  body.clair .pays-ligne.actif { background: rgba(10,111,176,0.12); }
+  body.clair #liste::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); }
+  body.clair .vz-ligne.cliquable { border-color: rgba(10,111,176,0.40); }
+  body.clair .vz-ligne.cliquable:hover { background: rgba(10,111,176,0.12); }
+  body.clair .bulle { background: rgba(255,255,255,0.97); box-shadow: 0 2px 10px rgba(0,0,0,0.15); }
+  body.clair .badge.haut { color: #b13431; border-color: rgba(177,52,49,0.45); }
+  body.clair .badge.bas { color: #1f63b8; border-color: rgba(31,99,184,0.45); }
+  body.clair .badge.cas { color: #54278f; border-color: rgba(84,39,143,0.45); }
+  body.clair .badge.or { border-color: rgba(168,116,0,0.5); }
+  body.clair #outils button.actif { border-color: rgba(10,111,176,0.5); }
+  /* La photo garde son bandeau sombre pour que le nom de la capitale reste lisible. */
+  body.clair #fiche .photo .capitale small { color: #e6e5df; }
+  body.clair #fiche .photo .capitale div { color: #ffffff; }
+  body.clair #fermer { color: #fff; }
+
+  @media (max-width: 900px) {
+    #gauche { width: auto; right: 18px; max-height: 42vh; }
+    #legende { left: 18px; bottom: 64px; }
+    #fiche { width: auto; left: 18px; top: auto; bottom: 18px; max-height: 70vh; }
+    #plan { left: 0; }
+  }
+</style>
+</head>
+<body>
+<canvas id="etoiles"></canvas>
+<div id="globe"></div>
+<div id="plan"></div>
+
+<aside id="gauche" class="panneau">
+  <h1>Les morts que les chiffres officiels n'ont pas comptés</h1>
+  <p class="sous-titre">Surmortalité estimée face aux décès Covid déclarés, <span id="nb-pays"></span> pays.
+     Cliquez sur un pays en relief ou dans la liste.</p>
+  <div class="choix" id="choix">
+    <button data-ind="exces" class="actif"><b>Surmortalité</b>morts en excès pour 100 000 habitants</button>
+    <button data-ind="ratio"><b>Rapport surmortalité / décès déclarés</b>morts en excès pour 1 décès Covid déclaré</button>
+    <button data-ind="cas" class="b16"><b>Cas déclarés</b>cas pour 100 000 habitants</button>
+  </div>
+
+  <!-- Choix de la matrice de voisinage : vaut pour les trois indicateurs -->
+  <details id="voisinage" open>
+    <summary>Voisinage <span id="resume-voisinage"></span></summary>
+    <select id="matrice" aria-label="Matrice de voisinage">
+      <option value="contiguite">Contiguïté (frontière commune)</option>
+      <option value="proches">k plus proches voisins</option>
+      <option value="distance">Distance (seuil en km)</option>
+      <option value="vols">Liaisons aériennes directes</option>
+      <option value="deplacements">Déplacements estimés</option>
+    </select>
+    <div class="aide" id="aide-matrice"></div>
+    <div class="curseur" id="bloc-k">
+      <label for="k">Nombre de voisins k <b id="val-k"></b></label>
+      <input type="range" id="k" min="1" max="10" step="1" value="5">
+    </div>
+    <div class="curseur" id="bloc-seuil">
+      <label for="seuil">Seuil de distance <b id="val-seuil"></b></label>
+      <input type="range" id="seuil" min="0" step="1">
+    </div>
+  </details>
+
+  <div id="liste"></div>
+</aside>
+
+<!-- Bas gauche : encadré du I de Moran (suit indicateur et matrice), puis légende -->
+<div id="legende" class="panneau">
+  <!-- Replié par défaut : un clic sur le titre ouvre le détail -->
+  <details id="moran">
+    <summary id="moran-titre" title="Cliquer pour afficher ou masquer le détail"></summary>
+    <div id="moran-detail" aria-live="polite"></div>
+    <div id="legende-corps"></div>
+  </details>
+</div>
+
+<aside id="fiche" class="panneau" aria-live="polite">
+  <button id="fermer" title="Fermer (Échap)">×</button>
+  <div id="fiche-contenu"></div>
+</aside>
+
+<button id="b-gauche" title="Replier ou déplier le panneau de gauche" aria-label="Replier ou déplier le panneau de gauche">‹</button>
+
+<div id="outils" class="panneau">
+  <button id="b-rotation" class="actif" title="Rotation automatique">⟳ Rotation</button>
+  <button id="b-vue" title="Revenir à la vue d'ensemble">◎ Vue d'ensemble</button>
+  <button id="b-mode" title="Basculer entre le globe et le planisphère">▭ Planisphère</button>
+  <button id="b-reseau" title="Afficher tous les liens de la matrice choisie">Tout le réseau</button>
+  <button id="b-theme" title="Basculer entre thème clair et thème sombre">◐ Thème sombre</button>
+</div>
+
+<script src="lib/globe.gl.min.js"></script>
+<script src="lib/d3.v7.9.0.min.js"></script>
+<script src="monde.js"></script>
+<script src="donnees.js"></script>
+<script src="voisinage.js"></script>
+<script src="photos.js"></script>
+<script src="planisphere.js"></script>
+<script>
+(() => {
+  const PAYS = window.PAYS, NOMS = window.NOMS, CENTRES = window.CENTRES, V = window.VOISINAGE;
+  const CEMAC = Object.keys(PAYS).filter(i => PAYS[i].cemac);
+  document.getElementById('nb-pays').textContent = window.META.n;
+
+  // ---- Échelles de couleur : gris neutre = pas d'écart, rouge = sous-comptage ----
+  // Convention habituelle : valeur faible = clair, valeur forte = foncé.
+  const ROUGES = ['#fde0c5', '#f9b48a', '#f08060', '#d9533f', '#b13431', '#7f1d22'];
+  const BLEU = '#3987e5';
+  // Cas déclarés : une seule teinte (violet), du clair (taux faible) au foncé (taux fort).
+  // Pas de couleur « sous le seuil » : la première case est seulement le palier le plus bas.
+  const VIOLETS = ['#efedf5', '#dadaeb', '#bcbddc', '#9e9ac8', '#807dba', '#6a51a3', '#4a1486'];
+  // Couleurs du globe propres à chaque thème (le reste passe par le CSS).
+  const THEMES = {
+    sombre: { ocean: '#0a1424', emissif: '#050a14', atmo: '#4da3ff', sans: '#22252b',
+              traitClic: 'rgba(255,255,255,0.85)', traitAutre: 'rgba(255,255,255,0.12)',
+              traitEfface: 'rgba(255,255,255,0.05)', traitChoisi: '#ffffff',
+              voisin: '#5fd4ff', cemac: '#f2c14e', efface: '55', fleche: [232, 102, 79] },
+    clair:  { ocean: '#c9d8e8', emissif: '#3a4a5c', atmo: '#9cc4ea', sans: '#e4e3de',
+              traitClic: 'rgba(11,11,11,0.75)', traitAutre: 'rgba(11,11,11,0.18)',
+              traitEfface: 'rgba(11,11,11,0.06)', traitChoisi: '#0b0b0b',
+              voisin: '#0a6fb0', cemac: '#c08a00', efface: '66', fleche: [200, 70, 61] }
+  };
+  let theme = 'clair';
+  try { if (localStorage.getItem('globe-theme') === 'sombre') theme = 'sombre'; } catch (e) {}
+  document.body.classList.toggle('clair', theme === 'clair');
+  const T = () => THEMES[theme];
+  let SANS = T().sans;
+  const IND = {
+    exces: {
+      cle: 'exces_100k', sel: 'sel_exces', rang: 'rang_exces',
+      titre: 'Surmortalité pour 100 000 habitants',
+      seuils: [0, 100, 200, 300, 450, 650],
+      etiq: ['< 0', '0', '100', '200', '300', '450', '650+'],
+      couleurs: [BLEU, ...ROUGES],
+      fmt: v => nf1.format(v),
+      haut: '20 plus fortes surmortalités', bas: '20 plus faibles surmortalités'
+    },
+    ratio: {
+      cle: 'ratio', sel: 'sel_ratio', rang: 'rang_ratio',
+      titre: 'Morts en excès pour 1 décès Covid déclaré',
+      seuils: [1, 2, 5, 10, 30, 100],
+      etiq: ['< 1', '1', '2', '5', '10', '30', '100+'],
+      couleurs: [BLEU, ...ROUGES],
+      fmt: v => '× ' + nf1.format(v),
+      haut: '20 plus forts sous-comptages', bas: '20 plus faibles sous-comptages'
+    },
+    // Seuils choisis sur la distribution réelle de cas_100k (38,6 à 65 992,8 ; médiane ≈ 7 979) :
+    // paliers ronds, chaque classe compte entre 15 et 33 pays (voir _pilotage/phase2a_rapport.md).
+    cas: {
+      cle: 'cas_100k', sel: 'sel_cas', rang: 'rang_cas',
+      titre: 'Cas déclarés pour 100 000 habitants',
+      seuils: [500, 2000, 5000, 10000, 20000, 40000],
+      etiq: ['< 500', '500', '2 000', '5 000', '10 000', '20 000', '40 000+'],
+      couleurs: VIOLETS,
+      fmt: v => nf1.format(v),
+      haut: '20 plus forts taux de cas', bas: '20 plus faibles taux de cas'
+    }
+  };
+  const nf0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+  const nf1 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+  const nf2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const nf3 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  let ind = 'exces', choisi = null, rotation = true;
+
+  const classe = (v, I) => {
+    if (v == null || !isFinite(v)) return -1;
+    if (v < I.seuils[0]) return 0;
+    let k = 1; for (let s = 1; s < I.seuils.length; s++) if (v >= I.seuils[s]) k = s + 1;
+    return k; // 0 = première case (bleu ou violet clair), 1..6 = cases suivantes
+  };
+  const couleurClasse = k => k < 0 ? SANS : IND[ind].couleurs[k];
+  const REFERENCE = Object.keys(PAYS).filter(i => PAYS[i].reference);
+  const estCliquable = iso => PAYS[iso] && (PAYS[iso].cemac || PAYS[iso].reference || PAYS[iso][IND[ind].sel]);
+
+  // ---- Matrices de voisinage (données : voisinage.js) ----
+  const MATRICES = {
+    contiguite:   { lib: 'Contiguïté (frontière commune)',
+                    aide: 'Voisins : les pays qui partagent une frontière terrestre.' },
+    proches:      { lib: 'k plus proches voisins',
+                    aide: 'Voisins : les k pays les plus proches à vol d’oiseau.' },
+    distance:     { lib: 'Distance (seuil en km)',
+                    aide: 'Voisins : tous les pays situés à moins du seuil, à vol d’oiseau.' },
+    vols:         { lib: 'Liaisons aériennes directes', flux: true,
+                    aide: 'Voisins : pays reliés par des vols directs ; poids = nombre de routes (OpenFlights).',
+                    legende: 'Liaisons aériennes directes (nombre de routes)' },
+    deplacements: { lib: 'Déplacements estimés', flux: true,
+                    aide: 'Voisins : destinations des déplacements estimés depuis le pays (GTMD 2.0, 2019).',
+                    legende: 'Déplacements estimés (GTMD 2.0, 2019)' }
+  };
+  let matrice = 'contiguite', kVoisins = 5, seuilKm = V.seuil_defaut;
+  const estFlux = () => !!MATRICES[matrice].flux;
+
+  // Une seule fonction pour les voisins d'un pays selon la matrice courante :
+  // { liste: [{ iso, km?, poids? }, ...] dans l'ordre, n: nombre total (flux : tous les partenaires) }.
+  function voisinsSelon(i) {
+    if (!i || !V) return { liste: [], n: 0 };
+    if (matrice === 'contiguite') { const l = (V.contiguite[i] || []).map(q => ({ iso: q })); return { liste: l, n: l.length }; }
+    if (matrice === 'proches') { const l = (V.proches[i] || []).slice(0, kVoisins).map(([q, km]) => ({ iso: q, km })); return { liste: l, n: l.length }; }
+    if (matrice === 'distance') { const l = (V.distances[i] || []).filter(([, km]) => km <= seuilKm).map(([q, km]) => ({ iso: q, km })); return { liste: l, n: l.length }; }
+    const e = V[matrice][i] || { n: 0, top: [] };          // vols ou déplacements : 10 premiers sur n
+    return { liste: e.top.map(([q, poids]) => ({ iso: q, poids })), n: e.n };
+  }
+  let voisinsCourants = { liste: [], n: 0 }, ensembleVoisins = new Set();
+  function calculerVoisins() {
+    voisinsCourants = voisinsSelon(choisi);
+    ensembleVoisins = new Set(voisinsCourants.liste.map(v => v.iso));
+  }
+  // I de Moran de l'indicateur courant pour la matrice courante (déjà calculé en R)
+  function moranCourant() {
+    const m = V.moran[ind];
+    if (matrice === 'proches') return m.proches[String(kVoisins)];
+    if (matrice === 'distance') return m.distance[String(seuilKm)];
+    return m[matrice];
+  }
+
+  // ---- Fond étoilé ----
+  const ce = document.getElementById('etoiles'), cx = ce.getContext('2d');
+  function etoiles() {
+    ce.width = innerWidth * devicePixelRatio; ce.height = innerHeight * devicePixelRatio;
+    for (let i = 0; i < 380; i++) {
+      cx.fillStyle = `rgba(255,255,255,${Math.random() * 0.55 + 0.1})`;
+      const r = Math.random() * 1.1 * devicePixelRatio;
+      cx.beginPath(); cx.arc(Math.random() * ce.width, Math.random() * ce.height, r, 0, 7); cx.fill();
+    }
+  }
+  etoiles(); addEventListener('resize', etoiles);
+
+  // ---- Le globe ----
+  // Le fond est exporté en GeoJSON standard (contours antihoraires) ; globe.gl
+  // suit la convention de d3 (horaire). On retourne donc chaque anneau.
+  const features = window.MONDE.features;
+  features.forEach(f => {
+    const g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    polys.forEach(p => p.forEach(r => r.reverse()));
+  });
+  const iso = f => f.properties.iso_a3;
+  const NOM_FOND = {}; features.forEach(f => { NOM_FOND[iso(f)] = f.properties.nom; });
+
+  function altitude(f) {
+    const p = PAYS[iso(f)], k = p ? classe(p[IND[ind].cle], IND[ind]) : -1;
+    let a = k < 0 ? 0.004 : 0.008 + Math.max(k, 0) * 0.011;
+    if (choisi) {
+      if (iso(f) === choisi) a += 0.06;
+      else if (ensembleVoisins.has(iso(f))) a += 0.025;
+    }
+    return a;
+  }
+  // Couleur d'un pays (sans effacement), commune au globe et au planisphère
+  function couleurIso(i) {
+    const p = PAYS[i];
+    return couleurClasse(p ? classe(p[IND[ind].cle], IND[ind]) : -1);
+  }
+  const estLie = i => i === choisi || ensembleVoisins.has(i);
+  function couleur(f) {
+    const c = couleurIso(iso(f));
+    if (!choisi || estLie(iso(f))) return c;
+    return c + T().efface; // le reste du monde s'efface
+  }
+  function traitIso(i) {
+    const t = T();
+    if (choisi) {
+      if (i === choisi) return t.traitChoisi;
+      if (ensembleVoisins.has(i)) return t.voisin;
+      return t.traitEfface;
+    }
+    if (PAYS[i] && PAYS[i].cemac) return t.cemac;
+    return estCliquable(i) ? t.traitClic : t.traitAutre;
+  }
+  const trait = f => traitIso(iso(f));
+  function bulleIso(i) {
+    const p = PAYS[i], I = IND[ind];
+    const nom = NOMS[i] || NOM_FOND[i] || i;
+    if (!p) return `<div class="bulle"><b>${nom}</b><br><span style="color:#898781">hors échantillon</span></div>`;
+    return `<div class="bulle"><b>${nom}</b><br>${I.titre} : <span class="v">${I.fmt(p[I.cle])}</span>` +
+      (estCliquable(i) ? `<br><span class="clic">Cliquer pour la fiche →</span>` : '') + `</div>`;
+  }
+  const bulle = f => bulleIso(iso(f));
+
+  const world = Globe({ animateIn: true })(document.getElementById('globe'))
+    .backgroundColor('rgba(0,0,0,0)')
+    .showAtmosphere(true).atmosphereColor('#4da3ff').atmosphereAltitude(0.2)
+    .showGraticules(true)
+    .polygonsData(features)
+    .polygonGeoJsonGeometry(f => f.geometry)
+    .polygonAltitude(altitude)
+    .polygonCapColor(couleur)
+    .polygonSideColor(f => couleur(f).length > 7 ? 'rgba(0,0,0,0.15)' : 'rgba(0,0,0,0.35)')
+    .polygonStrokeColor(trait)
+    .polygonLabel(bulle)
+    .polygonsTransitionDuration(700)
+    .onPolygonHover(f => { document.body.style.cursor = f && estCliquable(iso(f)) ? 'pointer' : ''; })
+    .onPolygonClick(f => { if (estCliquable(iso(f))) choisir(iso(f)); })
+    .onGlobeClick(() => { if (choisi) fermer(); })
+    // Arcs rouges du pays choisi vers ses voisins selon la matrice (comme les flèches du planisphère)
+    .arcStroke(d => d.larg).arcDashLength(0.45).arcDashGap(0.15).arcDashAnimateTime(1600)
+    .arcAltitudeAutoScale(0.45).arcsTransitionDuration(0)
+    // Anneaux pulsés sur la CEMAC
+    .ringsData(CEMAC.map(i => ({ lat: PAYS[i].lat, lng: PAYS[i].lng })))
+    .ringColor(() => t => `rgba(242,193,78,${1 - t})`)
+    .ringMaxRadius(3.2).ringPropagationSpeed(1.6).ringRepeatPeriod(1400).ringAltitude(0.09);
+
+  world.globeMaterial().shininess = 8;
+  function appliquerTheme() {
+    const t = T();
+    document.body.classList.toggle('clair', theme === 'clair');
+    SANS = t.sans;
+    world.globeMaterial().color.set(t.ocean);
+    if (world.globeMaterial().emissive) world.globeMaterial().emissive.set(theme === 'clair' ? '#000000' : t.emissif);
+    world.atmosphereColor(t.atmo);
+    const [r, g, b] = t.fleche;
+    world.arcColor(() => [`rgba(${r},${g},${b},0.95)`, `rgba(${r},${g},${b},0.35)`]);
+    world.ringColor(() => k => theme === 'clair' ? `rgba(192,138,0,${1 - k})` : `rgba(242,193,78,${1 - k})`);
+    document.getElementById('b-theme').textContent = theme === 'clair' ? '◐ Thème sombre' : '◑ Thème clair';
+    if (carte) carte.theme(theme);
+    redessiner(); legende();
+  }
+  world.controls().autoRotate = true;
+  world.controls().autoRotateSpeed = 0.35;
+  world.pointOfView({ lat: 8, lng: 15, altitude: 2.3 });
+
+  function redessiner() {
+    world.polygonAltitude(altitude).polygonCapColor(couleur).polygonStrokeColor(trait)
+         .polygonSideColor(f => couleur(f).length > 7 ? 'rgba(0,0,0,0.15)' : 'rgba(0,0,0,0.35)');
+    if (mode === 'plan') peindreCarte();
+  }
+  // Arcs du globe : épaisseur fixe (matrices géographiques) ou en racine du poids (flux)
+  function arcsGlobe() {
+    if (!choisi) return [];
+    const p = PAYS[choisi], l = voisinsCourants.liste.filter(v => CENTRES[v.iso]);
+    const max = Math.max(1, ...l.map(v => v.poids || 0));
+    return l.map(v => ({
+      startLat: p.lat, startLng: p.lng, endLat: CENTRES[v.iso][1], endLng: CENTRES[v.iso][0],
+      larg: estFlux() ? 0.25 + 0.95 * Math.sqrt((v.poids || 0) / max) : 0.55
+    }));
+  }
+
+  // ---- Planisphère (planisphere.js), créé au premier passage en mode plan ----
+  let mode = 'globe', carte = null, reseauVisible = false;
+  function creerCarte() {
+    carte = Planisphere.creer(document.getElementById('plan'), features, { theme, cemac: CEMAC });
+    carte.surSurvol(i => bulleIso(i));
+    carte.surClic(i => {
+      if (i && estCliquable(i)) choisir(i);
+      else if (!i && choisi) fermer();
+    });
+  }
+  // Tous les liens de la matrice courante, pour « Tout le réseau »
+  function liensReseau() {
+    if (estFlux()) return V.reseau[matrice].map(([de, vers, poids]) => ({ de, vers, poids }));
+    const l = [];
+    V.iso.forEach(i => voisinsSelon(i).liste.forEach(v => l.push({ de: i, vers: v.iso })));
+    return l;
+  }
+  function peindreCarte() {
+    if (!carte) return;
+    carte.colorier(i => ({
+      fond: couleurIso(i), trait: traitIso(i),
+      efface: !!choisi && !estLie(i), relief: !!choisi && estLie(i)
+    }));
+    const M = MATRICES[matrice];
+    carte.fleches(choisi ? voisinsCourants.liste.map(v => ({ de: choisi, vers: v.iso, poids: v.poids })) : [],
+                  { proportionnel: estFlux(), legende: M.legende });
+    carte.reseau(reseauVisible ? liensReseau() : [],
+                 { proportionnel: estFlux(), legende: estFlux() ? `${M.legende} · 150 liens les plus forts` : undefined });
+  }
+  // Centre le planisphère : sur le pays pour les matrices géographiques, vue d'ensemble pour les flux
+  // On attend que la carte ait pris sa taille (ouverture de la fiche, légende) : un
+  // redimensionnement pendant l'animation de centrage l'interromprait (d3.zoom).
+  // Tant qu'un centrage est « en attente », chaque redimensionnement le relance.
+  let centreVoulu, minuteurCentre, minuteurOubli;
+  function appliquerCentre() {
+    if (!carte || centreVoulu === undefined) return;
+    // Passe après le redimensionnement que carte.afficher(true) a mis en file (requestAnimationFrame).
+    requestAnimationFrame(() => { if (centreVoulu !== undefined) carte.centrer(centreVoulu); });
+    clearTimeout(minuteurOubli);
+    minuteurOubli = setTimeout(() => { centreVoulu = undefined; }, 1200);   // l'utilisateur reprend la main
+  }
+  function centrerCarte() {
+    if (!carte) return;
+    centreVoulu = choisi && !estFlux() ? choisi : null;
+    clearTimeout(minuteurCentre); minuteurCentre = setTimeout(appliquerCentre, 250);
+  }
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => {
+    if (centreVoulu !== undefined) { clearTimeout(minuteurCentre); minuteurCentre = setTimeout(appliquerCentre, 150); }
+  }).observe(document.getElementById('plan'));
+
+  function basculerMode() {
+    mode = mode === 'globe' ? 'plan' : 'globe';
+    document.body.classList.toggle('mode-plan', mode === 'plan');
+    const bRot = document.getElementById('b-rotation');
+    if (mode === 'plan') {
+      if (!carte) creerCarte();
+      world.pauseAnimation();
+      carte.afficher(true);
+      peindreCarte(); centrerCarte();
+      bRot.disabled = true; bRot.title = 'Sans objet sur le planisphère';
+    } else {
+      carte.afficher(false);
+      world.resumeAnimation();
+      world.width(innerWidth).height(innerHeight);
+      redessiner();
+      if (choisi) world.pointOfView({ lat: PAYS[choisi].lat, lng: PAYS[choisi].lng, altitude: 1.55 }, 0);
+      bRot.disabled = false; bRot.title = 'Rotation automatique';
+    }
+    document.getElementById('b-mode').textContent = mode === 'plan' ? '◯ Globe' : '▭ Planisphère';
+    legende();
+  }
+
+  // ---- Mise à jour commune après un changement de pays, de matrice ou de curseur ----
+  function majVoisinage() {
+    calculerVoisins();
+    world.arcsData(arcsGlobe());
+    redessiner();
+    majMoran(); legende();
+    if (choisi) remplirFiche(choisi, true);
+  }
+
+  // ---- Sélection d'un pays ----
+  function choisir(i) {
+    choisi = i;
+    calculerVoisins();
+    world.arcsData(arcsGlobe());
+    redessiner();
+    world.controls().autoRotate = false;
+    if (mode === 'globe') world.pointOfView({ lat: PAYS[i].lat, lng: PAYS[i].lng, altitude: 1.55 }, 1300);
+    remplirFiche(i);
+    marquerListe();
+    document.body.classList.add('fiche-ouverte');
+    legende();
+    if (mode === 'plan') centrerCarte();
+  }
+  function fermer() {
+    choisi = null; calculerVoisins(); world.arcsData([]); redessiner();
+    document.getElementById('fiche').classList.remove('ouverte');
+    document.body.classList.remove('fiche-ouverte');
+    world.controls().autoRotate = rotation && mode === 'globe'; marquerListe(); legende();
+  }
+  document.getElementById('fermer').onclick = fermer;
+  addEventListener('keydown', e => { if (e.key === 'Escape') fermer(); });
+
+  // Texte du poids d'un voisin selon la matrice
+  function detailVoisin(v) {
+    if (v.km != null) return `${nf0.format(v.km)} km`;
+    if (v.poids != null) return matrice === 'vols' ? `${nf0.format(v.poids)} route${v.poids > 1 ? 's' : ''}` : nf0.format(v.poids);
+    return '';
+  }
+  function ligneVoisin(v) {
+    const nom = NOMS[v.iso] || NOM_FOND[v.iso] || v.iso;
+    return `<div class="vz-ligne${estCliquable(v.iso) ? ' cliquable' : ''}" data-iso="${v.iso}"><span>${nom}</span><span>${detailVoisin(v)}</span></div>`;
+  }
+  function blocVoisins() {
+    const M = MATRICES[matrice], vz = voisinsCourants, nb = vz.liste.length;
+    let titre = M.lib;
+    if (matrice === 'proches') titre += ` (k = ${kVoisins})`;
+    if (matrice === 'distance') titre = `Distance (≤ ${nf0.format(seuilKm)} km)`;
+    let compte;
+    if (!nb) compte = '';
+    else if (estFlux()) compte = nb < vz.n ? `${nb} premiers sur ${vz.n}` : `${vz.n} au total`;
+    else compte = `${nb} voisin${nb > 1 ? 's' : ''}`;
+    if (matrice === 'vols' && nb) compte += ' · nombre de routes';
+    if (matrice === 'deplacements' && nb) compte += ' · déplacements estimés (2019)';
+    return `
+      <div class="voisins">
+        <h4><span class="trait"></span>Voisins : ${titre}</h4>
+        ${nb ? `<div class="compte">${compte}</div>${vz.liste.map(ligneVoisin).join('')}`
+             : '<div class="vide">Aucun voisin selon cette matrice</div>'}
+      </div>`;
+  }
+
+  function remplirFiche(i, garderDefilement) {
+    const p = PAYS[i], I = IND[ind];
+    const badges = [];
+    if (p.cemac) badges.push('<span class="badge or">CEMAC</span>');
+    if (p.reference) badges.push('<span class="badge">Pays de référence</span>');
+    if (p.sel_exces === 'haut') badges.push('<span class="badge haut">Top 20 surmortalité</span>');
+    if (p.sel_exces === 'bas') badges.push('<span class="badge bas">20 plus faibles surmortalités</span>');
+    if (p.sel_ratio === 'haut') badges.push('<span class="badge haut">Top 20 sous-comptage</span>');
+    if (p.sel_ratio === 'bas') badges.push('<span class="badge bas">20 plus faibles sous-comptages</span>');
+    if (p.sel_cas === 'haut') badges.push('<span class="badge cas b16">20 plus forts taux de cas</span>');
+    if (p.sel_cas === 'bas') badges.push('<span class="badge cas b16">20 plus faibles taux de cas</span>');
+
+    const phrase = p.exces < 0
+      ? `Surmortalité <b>négative</b> : moins de morts que d'habitude sur la période.`
+      : (p.ratio < 1
+        ? `Les décès déclarés <b>dépassent</b> la surmortalité estimée.`
+        : `Pour <b>1</b> décès Covid déclaré, environ <b>${nf1.format(p.ratio)}</b> morts en excès estimées.`);
+
+    // Bloc « Cas déclarés » : placé en tête quand l'indicateur des cas est affiché
+    const blocCas = `
+          <div class="kpi cas${ind === 'cas' ? ' principal' : ''}">
+            <div class="lib">Cas déclarés (cumul au ${window.META.date_cas})</div>
+            <div class="val">${nf0.format(p.cas)}<small>${nf1.format(p.cas_100k)} / 100 000 hab.</small></div>
+            <div class="det">Taux : rang ${p.rang_cas}<sup>e</sup> / ${window.META.n}</div>
+          </div>`;
+
+    // Photo intégrée (photos.js) en priorité ; le fichier du dossier photos/ en secours.
+    const src = (window.PHOTOS && window.PHOTOS[i]) || p.photo;
+    const photo = src
+      ? `<img src="${src}" alt="${p.capitale || ''}">`
+      : '';
+    const fiche = document.getElementById('fiche'), defil = fiche.scrollTop;
+    document.getElementById('fiche-contenu').innerHTML = `
+      <div class="photo">${photo}
+        <div class="capitale"><small>Capitale</small><div>${p.capitale || '—'}</div></div>
+      </div>
+      ${p.credit ? `<div class="credit">Photo : ${p.credit}</div>` : ''}
+      <div class="corps">
+        <h2>${p.nom}</h2>
+        <div class="region">${p.region} · ${nf1.format(p.pop / 1e6)} M d'habitants</div>
+        <div class="badges">${badges.join('')}</div>
+        <div class="kpis">
+          ${ind === 'cas' ? blocCas : ''}
+          <div class="kpi${ind === 'cas' ? '' : ' principal'}">
+            <div class="lib">Surmortalité estimée (morts en excès)</div>
+            <div class="val">${nf0.format(p.exces)}<small>${nf1.format(p.exces_100k)} / 100 000 hab.</small></div>
+            <div class="det">IC 95 % : ${nf0.format(p.exces_bas)} à ${nf0.format(p.exces_haut)} · rang ${p.rang_exces}<sup>e</sup> / ${window.META.n}</div>
+          </div>
+          <div class="kpi">
+            <div class="lib">Décès Covid déclarés</div>
+            <div class="val">${nf0.format(p.declares)}</div>
+            <div class="det">${p.etat_civil ? 'État civil jugé exploitable' : 'État civil incomplet ou peu fiable'}</div>
+          </div>
+          ${ind === 'cas' ? '' : blocCas}
+          <div class="kpi">
+            <div class="lib">Rang mondial du PIB</div>
+            <div class="val">${p.rang_pib}<sup style="font-size:14px">e</sup><small>sur ${window.META.n}</small></div>
+            <div class="det">PIB : ${nf0.format(p.pib / 1e9)} milliards de dollars</div>
+          </div>
+        </div>
+        <div class="rapport">${phrase}<br><span style="font-size:12px;color:#898781">Rapport : rang ${p.rang_ratio}<sup>e</sup> / ${window.META.n}</span></div>
+        ${blocVoisins()}
+      </div>`;
+    document.querySelectorAll('#fiche .vz-ligne.cliquable').forEach(c => c.onclick = () => choisir(c.dataset.iso));
+    fiche.classList.add('ouverte');
+    fiche.scrollTop = garderDefilement ? defil : 0;
+  }
+
+  // ---- Liste des pays cliquables ----
+  function liste() {
+    const I = IND[ind];
+    const ligne = i => `<div class="pays-ligne" data-iso="${i}"><span>${PAYS[i].nom}</span><span>${I.fmt(PAYS[i][I.cle])}</span></div>`;
+    const tri = (a, b) => PAYS[b][I.cle] - PAYS[a][I.cle];
+    const haut = Object.keys(PAYS).filter(i => PAYS[i][I.sel] === 'haut').sort(tri);
+    const bas = Object.keys(PAYS).filter(i => PAYS[i][I.sel] === 'bas').sort(tri);
+    // Puces : foncé pour les plus forts, première case de l'échelle pour les plus faibles
+    const puceBas = ind === 'cas' ? I.couleurs[1] : BLEU, puceHaut = ind === 'cas' ? I.couleurs[5] : ROUGES[4];
+    document.getElementById('liste').innerHTML = `
+      <div class="groupe"><h3><span class="puce" style="background:#f2c14e"></span>Zone CEMAC</h3>${CEMAC.slice().sort(tri).map(ligne).join('')}</div>
+      <div class="groupe"><h3><span class="puce" style="background:#c3c2b7"></span>Pays de référence</h3>${REFERENCE.slice().sort(tri).map(ligne).join('')}</div>
+      <div class="groupe"><h3><span class="puce" style="background:${puceHaut}"></span>${I.haut}</h3>${haut.map(ligne).join('')}</div>
+      <div class="groupe"><h3><span class="puce" style="background:${puceBas}"></span>${I.bas}</h3>${bas.map(ligne).join('')}</div>`;
+    document.querySelectorAll('.pays-ligne').forEach(l => l.onclick = () => choisir(l.dataset.iso));
+    marquerListe();
+  }
+  function marquerListe() {
+    document.querySelectorAll('.pays-ligne').forEach(l => l.classList.toggle('actif', l.dataset.iso === choisi));
+  }
+
+  // ---- Légende ----
+  function legende() {
+    const I = IND[ind];
+    const cases = I.couleurs.map((c, k) => `<div class="case"><i style="background:${c}"></i><small>${I.etiq[k]}</small></div>`).join('');
+    // Pour les cas, la première case n'a pas de sens particulier : on le dit.
+    const lectureCas = ind === 'cas'
+      ? '<div class="note16">Paliers du clair (taux faible) au foncé (taux fort)</div>' : '';
+    let notePlan = '';
+    if (mode === 'plan') {
+      const M = MATRICES[matrice];
+      if (choisi) notePlan += `<div class="note16"><span class="fl"></span>Flèches : ${PAYS[choisi].nom} → ses voisins</div>`;
+      else notePlan += '<div class="note16">Cliquez sur un pays pour tracer ses flèches</div>';
+      if (reseauVisible) {
+        const n = liensReseau().length;
+        notePlan += estFlux()
+          ? `<div class="note16">Tout le réseau : 150 liens les plus forts (${M.lib.toLowerCase()})</div>`
+          : `<div class="note16">Tout le réseau : ${nf0.format(n)} liens (${M.lib})</div>`;
+      }
+    }
+    document.getElementById('legende-corps').innerHTML = `
+      <div class="titre">${I.titre}</div>
+      <div class="cases">${cases}</div>
+      ${lectureCas}
+      <div class="note">
+        <span><span class="puce" style="background:${SANS}; border:1px solid #444"></span>hors échantillon</span>
+        <span><span class="puce" style="border:2px solid #f2c14e"></span>CEMAC</span>
+        ${mode === 'globe' ? '<span>Relief = valeur de l\'indicateur</span>' : ''}
+      </div>
+      ${notePlan}`;
+  }
+
+  // ---- Encadré « I de Moran global » ----
+  function majMoran() {
+    const m = moranCourant(), I = IND[ind];
+    const p = m.p === 0.001 ? 'p ≤ 0,001' : `p = ${nf3.format(m.p)}`;
+    const nonSignif = m.p > 0.05
+      ? '<div class="m-alerte">Non significatif au seuil de 5 % : la ressemblance observée peut être due au hasard.</div>' : '';
+    const flux = estFlux()
+      ? '<div class="m-det">Calculé sur tous les partenaires, pas seulement les 10 affichés.</div>' : '';
+    document.getElementById('moran-titre').innerHTML =
+      `Indice de Moran = ${nf2.format(m.I)}`;
+    document.getElementById('moran-detail').innerHTML = `
+      <div class="m-val">I de Moran global = ${nf2.format(m.I)} <span>· ${p}</span></div>
+      <div class="m-det">${m.n} pays dans le calcul${m.isolats ? ` · ${m.isolats} pays sans voisin exclus` : ''}</div>
+      ${nonSignif}${flux}
+      <div class="m-lecture">Repère : proche de 0, pas de ressemblance entre voisins ; plus I est élevé, plus les voisins se ressemblent.</div>`;
+    document.getElementById('resume-voisinage').textContent = `· I = ${nf2.format(m.I)}`;
+  }
+
+  // ---- Commandes du bloc « Voisinage » ----
+  const selMatrice = document.getElementById('matrice'), curK = document.getElementById('k'), curSeuil = document.getElementById('seuil');
+  curSeuil.max = V.seuils_km.length - 1;
+  curSeuil.value = V.seuils_km.indexOf(V.seuil_defaut);
+  function majCommandes() {
+    document.getElementById('aide-matrice').textContent = MATRICES[matrice].aide;
+    document.getElementById('bloc-k').style.display = matrice === 'proches' ? '' : 'none';
+    document.getElementById('bloc-seuil').style.display = matrice === 'distance' ? '' : 'none';
+    document.getElementById('val-k').textContent = kVoisins;
+    document.getElementById('val-seuil').textContent = `${nf0.format(seuilKm)} km`;
+  }
+  selMatrice.onchange = () => { matrice = selMatrice.value; majCommandes(); majVoisinage(); };
+  curK.oninput = () => { kVoisins = +curK.value; majCommandes(); majVoisinage(); };
+  curSeuil.oninput = () => { seuilKm = V.seuils_km[+curSeuil.value]; majCommandes(); majVoisinage(); };
+
+  // ---- Changement d'indicateur ----
+  document.querySelectorAll('#choix button').forEach(b => b.onclick = () => {
+    ind = b.dataset.ind;
+    document.querySelectorAll('#choix button').forEach(x => x.classList.toggle('actif', x === b));
+    legende(); liste(); redessiner(); majMoran();
+    if (choisi) remplirFiche(choisi, true);
+  });
+
+  // ---- Outils ----
+  document.getElementById('b-rotation').onclick = e => {
+    rotation = !rotation; e.currentTarget.classList.toggle('actif', rotation);
+    if (!choisi) world.controls().autoRotate = rotation;
+  };
+  document.getElementById('b-vue').onclick = () => {
+    fermer();
+    if (mode === 'plan') centrerCarte();          // choisi vaut null : vue d'ensemble, après fermeture de la fiche
+    else world.pointOfView({ lat: 8, lng: 15, altitude: 2.3 }, 1200);
+  };
+  document.getElementById('b-mode').onclick = basculerMode;
+  // Panneau de gauche repliable (le bouton rond reste visible au bord de l'écran)
+  document.getElementById('b-gauche').onclick = e => {
+    const replie = document.body.classList.toggle('gauche-repliee');
+    e.currentTarget.textContent = replie ? '›' : '‹';
+    setTimeout(placerBas, 500);
+  };
+  document.getElementById('b-reseau').onclick = e => {
+    reseauVisible = !reseauVisible; e.currentTarget.classList.toggle('actif', reseauVisible);
+    peindreCarte(); legende();
+  };
+
+  document.getElementById('b-theme').onclick = () => {
+    theme = theme === 'clair' ? 'sombre' : 'clair';
+    try { localStorage.setItem('globe-theme', theme); } catch (e) {}
+    appliquerTheme();
+  };
+
+  // ---- Marge du bas (la ligne de source a été retirée : les sources sont dans SOURCES.md) ----
+  const panneauBas = document.getElementById('legende');
+  function placerBas() {
+    document.documentElement.style.setProperty('--bas', '12px');
+    // En mode planisphère, la carte s'arrête au-dessus de l'encadré « Moran + légende ».
+    const haut = panneauBas.getBoundingClientRect().top;
+    if (haut > 0) document.documentElement.style.setProperty('--bas-plan', Math.max(0, innerHeight - haut + 6) + 'px');
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(placerBas); ro.observe(panneauBas);
+  }
+  placerBas();
+
+  addEventListener('resize', () => { if (mode === 'globe') world.width(innerWidth).height(innerHeight); placerBas(); });
+  majCommandes(); calculerVoisins(); majMoran();
+  legende(); liste(); appliquerTheme();
+  // Accès pour les vérifications automatiques (console) : aucune donnée n'est modifiée.
+  window.__globe = { choisir, fermer, basculerMode, etat: () => ({ ind, matrice, kVoisins, seuilKm, choisi, mode, voisins: voisinsCourants }) };
+})();
+</script>
+</body>
+</html>
