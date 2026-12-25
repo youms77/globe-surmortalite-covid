@@ -1,0 +1,52 @@
+{
+  "id": "globe-surmortalite-covid",
+  "type": "club-session",
+  "title": {
+    "fr": "Globe de la surmortalité Covid-19",
+    "en": "Globe of Covid-19 excess mortality"
+  },
+  "summary": {
+    "fr": "Globe et planisphère interactifs de la surmortalité Covid-19.",
+    "en": "Interactive globe and world map of Covid-19 excess mortality."
+  },
+  "description": {
+    "fr": [
+      "Où la surmortalité liée au Covid-19 a-t-elle été la plus forte, et ressemble-t-elle à celle des pays voisins ? La page montre, pour 164 pays, la surmortalité estimée, son rapport aux décès déclarés et les cas déclarés.",
+      "On peut choisir la matrice de voisinage, lire l'indice de Moran global correspondant et cliquer sur un pays pour voir sa fiche. Elle sert à comprendre ce qu'est l'autocorrélation spatiale."
+    ],
+    "en": [
+      "Where was Covid-19 excess mortality highest, and does it resemble that of neighbouring countries? For 164 countries the page shows estimated excess mortality, its ratio to declared deaths and declared cases.",
+      "Users can choose the neighbourhood matrix, read the matching global Moran's I and click a country to see its profile. It is a way to understand spatial autocorrelation."
+    ]
+  },
+  "methods": [
+    "Moran's I",
+    "Spatial weights"
+  ],
+  "tools": [
+    "R",
+    "JavaScript"
+  ],
+  "date": "2026",
+  "authors": [
+    "YOUMBI BILLONG Joël"
+  ],
+  "role": {
+    "fr": "Auteur.",
+    "en": "Author."
+  },
+  "languages": {
+    "report": [],
+    "app": [
+      "fr"
+    ]
+  },
+  "links": {
+    "repo": "https://github.com/youms77/globe-surmortalite-covid",
+    "demo": "https://youms77.github.io/globe-surmortalite-covid/",
+    "report_fr": null,
+    "report_en": null
+  },
+  "cover": null,
+  "status": "finished"
+}

@@ -1,3 +1,5 @@
+[English version](README.en.md)
+
 # Globe de la surmortalité Covid-19
 
 Globe et planisphère interactifs, réalisés pour le Club DataTech (ISSEA, Yaoundé), séance « Statistiques spatiales ».
