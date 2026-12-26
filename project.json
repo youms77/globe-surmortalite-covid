@@ -2,44 +2,42 @@
   "id": "globe-surmortalite-covid",
   "type": "club-session",
   "title": {
-    "fr": "Globe de la surmortalité Covid-19",
+    "fr": "Globe de la surmortalité liée au Covid-19",
     "en": "Globe of Covid-19 excess mortality"
   },
   "summary": {
-    "fr": "Globe et planisphère interactifs de la surmortalité Covid-19.",
+    "fr": "Globe et planisphère interactifs de la surmortalité estimée dans 164 pays, avec mesure de l'autocorrélation spatiale.",
     "en": "Interactive globe and world map of Covid-19 excess mortality."
   },
   "description": {
     "fr": [
-      "Où la surmortalité liée au Covid-19 a-t-elle été la plus forte, et ressemble-t-elle à celle des pays voisins ? La page montre, pour 164 pays, la surmortalité estimée, son rapport aux décès déclarés et les cas déclarés.",
-      "On peut choisir la matrice de voisinage, lire l'indice de Moran global correspondant et cliquer sur un pays pour voir sa fiche. Elle sert à comprendre ce qu'est l'autocorrélation spatiale."
+      "Cette application représente, pour 164 pays, la surmortalité estimée pour 100 000 habitants, son rapport aux décès déclarés et le cumul des cas déclarés au 31 août 2022. Elle a été réalisée pour une séance du Club DataTech consacrée à la statistique spatiale.",
+      "L'utilisateur choisit la matrice de voisinage et lit l'indice de Moran correspondant, ce qui montre l'influence de la définition du voisinage sur la mesure de l'autocorrélation spatiale."
     ],
     "en": [
       "Where was Covid-19 excess mortality highest, and does it resemble that of neighbouring countries? For 164 countries the page shows estimated excess mortality, its ratio to declared deaths and declared cases.",
       "Users can choose the neighbourhood matrix, read the matching global Moran's I and click a country to see its profile. It is a way to understand spatial autocorrelation."
     ]
   },
-  "methods": [
-    "Moran's I",
-    "Spatial weights"
-  ],
-  "tools": [
-    "R",
-    "JavaScript"
-  ],
+  "features": {
+    "fr": [
+      "Globe et planisphère interactifs",
+      "Choix du voisinage : contiguïté, plus proches voisins, distance, liaisons aériennes ou déplacements estimés",
+      "Indice de Moran global",
+      "Fiche de chaque pays et de ses voisins"
+    ]
+  },
+  "methods": ["Moran's I", "Spatial weights"],
+  "tools": ["R", "JavaScript"],
   "date": "2026",
-  "authors": [
-    "YOUMBI BILLONG Joël"
-  ],
+  "authors": ["YOUMBI BILLONG Joël"],
   "role": {
     "fr": "Auteur.",
     "en": "Author."
   },
   "languages": {
     "report": [],
-    "app": [
-      "fr"
-    ]
+    "app": ["fr"]
   },
   "links": {
     "repo": "https://github.com/youms77/globe-surmortalite-covid",

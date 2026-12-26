@@ -1,17 +1,23 @@
 [English version](README.en.md)
 
-# Globe de la surmortalité Covid-19
+# Globe de la surmortalité liée au Covid-19
 
-Globe et planisphère interactifs, réalisés pour le Club DataTech (ISSEA, Yaoundé), séance « Statistiques spatiales ».
+## Présentation
 
-**Voir la page : <https://youms77.github.io/globe-surmortalite-covid/>**
+Cette application représente, pour 164 pays, la surmortalité estimée pour 100 000 habitants, son rapport aux décès déclarés et le cumul des cas déclarés au 31 août 2022. Elle a été réalisée pour une séance du Club DataTech consacrée à la statistique spatiale.
 
-Pour 164 pays, la page montre :
-- la surmortalité estimée pour 100 000 habitants ;
-- le rapport entre surmortalité estimée et décès Covid déclarés ;
-- les cas déclarés pour 100 000 habitants (cumul au 31/08/2022).
+L'utilisateur choisit la matrice de voisinage et lit l'indice de Moran correspondant, ce qui montre l'influence de la définition du voisinage sur la mesure de l'autocorrélation spatiale.
 
-On peut choisir la matrice de voisinage (contiguïté, k plus proches voisins, distance, liaisons aériennes directes, déplacements estimés), lire l'indice de Moran global correspondant, et passer du globe au planisphère. Un clic sur un pays affiche sa fiche et ses voisins.
+## Contenu
+
+- Globe et planisphère interactifs
+- Choix du voisinage : contiguïté, plus proches voisins, distance, liaisons aériennes ou déplacements estimés
+- Indice de Moran global
+- Fiche de chaque pays et de ses voisins
+
+## Consultation
+
+- [Ouvrir l'application](https://youms77.github.io/globe-surmortalite-covid/)
 
 ## Sources
 
@@ -24,6 +30,10 @@ On peut choisir la matrice de voisinage (contiguïté, k plus proches voisins, d
 | Photos des capitales | Wikimédia Commons ; auteur et licence de chaque photo dans `photos/credits.csv` et dans la fiche du pays |
 | Bibliothèques | globe.gl 2.45.3, d3 7.9.0 |
 
-Les déplacements estimés sont des estimations et non un comptage de passagers. La surmortalité est une estimation de modèle, avec un intervalle à 95 % affiché dans chaque fiche. L'indice de Moran mesure une ressemblance entre voisins, pas une cause.
+La surmortalité est estimée par un modèle ; la fiche de chaque pays en donne l'intervalle à 95 %. Les déplacements sont également des estimations et non un décompte de passagers.
 
 Les données restent la propriété de leurs producteurs et sont soumises à leurs licences respectives.
+
+## Auteur
+
+YOUMBI BILLONG Joël, Club DataTech, ISSEA (Yaoundé).
